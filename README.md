@@ -5,7 +5,7 @@
 ## 安装
 
 ```sh
-dsh plugin add github:chjm202/dsh-skills-manager
+dsh plugin --profile web add github:chjm202/dsh-skills-manager
 ```
 
 安装后运行 `dsh web`，打开设置，在插件设置中选择「技能管理」。本阶段提供设置入口和 Skills.sh 目录链接。

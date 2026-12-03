@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { install, listInstalled } from './store.js'
+import { install, listInstalled, alreadyInstalled } from './store.js'
 import { parse } from 'node-html-parser'
 
 export const inject = ['webServer', 'connection']
@@ -66,8 +66,13 @@ export function apply(ctx) {
   register('install', async params => {
     const id = params.get('id') || ''
     if (!validId(id)) throw new RangeError('无效的技能来源')
+    const name = params.get('name')?.trim() || ''
+    if (!name) {
+      const duplicate = await alreadyInstalled(root, id)
+      if (duplicate) return duplicate
+    }
     const bundle = await (await readSkills('/api/download/' + id)).json()
-    return install(root, id, bundle, params.get('name')?.trim() || '')
+    return install(root, id, bundle, name)
   }, 'POST')
   register('check', async params => {
     const item = (await listInstalled(root)).find(entry => entry.invocation === params.get('invocation'))

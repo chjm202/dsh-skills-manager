@@ -46,6 +46,48 @@ window.__ModuleLoader__.load({
       return response.json()
     }
 
+    /** @param {{item:InstalledSkill, onUpdated:(entry:InstalledSkill)=>void}} props */
+    function UpdateControl({ item, onUpdated }) {
+      const [busy, setBusy] = useState(false)
+      const [notice, setNotice] = useState('')
+      const [revision, setRevision] = useState(/** @type {{from:string,to:string}|null} */ (null))
+
+      async function run(confirm = false) {
+        if (confirm && !revision) return
+        setBusy(true)
+        setNotice(confirm ? '正在更新…' : '正在检查…')
+        const params = new URLSearchParams({ invocation: item.invocation })
+        if (confirm && revision) {
+          params.set('from', revision.from)
+          params.set('to', revision.to)
+        }
+        try {
+          const action = confirm ? 'update' : 'check'
+          const response = await fetch('/skills-manager/' + action + '?' + params, { method: confirm ? 'POST' : 'GET' })
+          const data = await response.json()
+          if (!response.ok) throw new Error(data.error || '请求失败，请重试')
+          if (confirm) {
+            onUpdated(data.entry)
+            setRevision(null)
+            setNotice('已更新')
+          } else {
+            setRevision(data.current ? null : { from: data.from, to: data.to })
+            setNotice(data.current ? '已是最新版本' : '有可用更新。确认替换「' + item.name + '」的本地文件？')
+          }
+        } catch (error) {
+          setRevision(null)
+          setNotice(error instanceof Error ? error.message : '无法连接来源，请重试')
+        } finally { setBusy(false) }
+      }
+
+      return h('div', null,
+        notice && h('p', { role: 'status' }, notice),
+        revision ? h('div', null,
+          h('button', { disabled: busy, onClick: () => run(true) }, '确认更新'),
+          h('button', { disabled: busy, onClick: () => { setRevision(null); setNotice('已取消') } }, '取消')) :
+          h('button', { disabled: busy, onClick: () => run() }, '检查更新'))
+    }
+
     /** @param {{skill: SkillResult, onInstalled: (entry:InstalledSkill)=>void}} props */
     function Result({ skill, onInstalled }) {
       const [description, setDescription] = useState('正在加载简介…')
@@ -84,16 +126,6 @@ window.__ModuleLoader__.load({
         finally { setBusy(false) }
       }
 
-      async function check() {
-        if (!existing) return
-        setBusy(true)
-        try {
-          const response = await fetch('/skills-manager/check?invocation=' + encodeURIComponent(existing.invocation))
-          if (!response.ok) throw new Error()
-          setNotice((await response.json()).current ? '已是最新版本' : '有可用更新')
-        } catch { setNotice('无法检查来源，请稍后重试') }
-        finally { setBusy(false) }
-      }
       return h('li', null,
         h('a', { href: 'https://www.skills.sh/' + skill.id, target: '_blank', rel: 'noreferrer' }, skill.name),
         h('p', null, description),
@@ -101,7 +133,7 @@ window.__ModuleLoader__.load({
           h('button', { disabled: busy, onClick: () => add() }, busy ? '处理中…' : '安装')),
         notice && h('p', { role: 'status' }, notice),
         existing && !rename && h('div', null,
-          h('button', { disabled: busy, onClick: check }, '检查更新'),
+          h(UpdateControl, { item: existing, onUpdated: entry => { setExisting(entry); onInstalled(entry) } }),
           h('button', { onClick: () => setRename(true) }, '另存为副本')),
         rename && h('form', { onSubmit: e => { e.preventDefault(); void add(name.trim()) } },
           h('input', { 'aria-label': '本地名称', value: name, onChange: e => setName(e.currentTarget.value) }),
@@ -145,6 +177,11 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** @param {InstalledSkill} entry */
+      function record(entry) {
+        setInstalled(prev => [...prev.filter(item => item.invocation !== entry.invocation), entry])
+      }
+
       if (!searchOpen) return h('section', { 'aria-label': title, className: 'dsh-skill-search' },
         h('style', null, styles),
         h('header', null, h('h2', null, title),
@@ -153,7 +190,7 @@ window.__ModuleLoader__.load({
         listError && h('p', null, '未能读取本机列表'),
         installed.length ? h('ul', null, installed.map(item => h('li', { key: item.invocation },
           h('strong', null, item.name), h('p', null, 'DSH 调用名：' + item.invocation),
-          h('small', null, item.source)))) : !listError && h('p', null, '尚未安装技能'))
+          h('small', null, item.source), h(UpdateControl, { item, onUpdated: record })))) : !listError && h('p', null, '尚未安装技能'))
 
       return h('section', { 'aria-label': title, className: 'dsh-skill-search' },
         h('style', null, styles),
@@ -168,7 +205,7 @@ window.__ModuleLoader__.load({
           status === 'empty' ? '没有找到匹配的技能' : status === 'error' ? '搜索失败，请检查网络后重试。' : ''),
         status === 'error' && h('button', { onClick: search }, '重试'),
         results.length > 0 && h('ul', null, results.map(skill => h(Result, { key: skill.id, skill,
-          onInstalled: entry => setInstalled(prev => [...prev.filter(item => item.invocation !== entry.invocation), entry]) }))))
+          onInstalled: record }))))
     }
 
     return {

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { install, listInstalled, alreadyInstalled } from './store.js'
+import { install, listInstalled, alreadyInstalled, update } from './store.js'
 import { parse } from 'node-html-parser'
 
 export const inject = ['webServer', 'connection']
@@ -20,6 +20,7 @@ async function readSkills(path, base = origin) {
   for (let hop = 0; hop < 4; hop++) {
     const response = await fetch(url, { redirect: 'manual', signal })
     if (response.ok) return response
+    if ([404, 410].includes(response.status)) { await response.body?.cancel(); throw new RangeError('Skills.sh 来源已失效') }
     const location = response.headers.get('location')
     await response.body?.cancel()
     if (!location || response.status < 300 || response.status >= 400) break
@@ -74,13 +75,24 @@ export function apply(ctx) {
     const bundle = await (await readSkills('/api/download/' + id)).json()
     return install(root, id, bundle, name)
   }, 'POST')
-  register('check', async params => {
+  /** @param {URLSearchParams} params */
+  async function getRevision(params) {
     const item = (await listInstalled(root)).find(entry => entry.invocation === params.get('invocation'))
     if (!item || !validId(item.source)) throw new RangeError('找不到已安装的技能')
-    const data = await (await readSkills('/api/download/' + item.source)).json()
-    if (typeof data.hash !== 'string') throw new Error('Invalid snapshot')
-    return { current: data.hash === item.hash }
+    const bundle = await (await readSkills('/api/download/' + item.source)).json()
+    if (typeof bundle.hash !== 'string' || !bundle.hash) throw new Error('Invalid snapshot')
+    return { item, bundle }
+  }
+  register('check', async params => {
+    const { item, bundle } = await getRevision(params)
+    return { current: bundle.hash === item.hash, from: item.hash, to: bundle.hash }
   })
+  register('update', async params => {
+    const { item, bundle } = await getRevision(params)
+    if (params.get('from') !== item.hash || params.get('to') !== bundle.hash)
+      throw new RangeError('版本已变化，请重新检查并确认')
+    return { entry: await update(root, item, bundle) }
+  }, 'POST')
   register('search', async params => {
     const q = params.get('q')?.trim()
     if (!q || q.length > 200) throw new RangeError()

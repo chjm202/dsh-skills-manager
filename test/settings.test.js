@@ -22,5 +22,8 @@ test('the web entry registers a named settings section and renders the directory
   runInNewContext(source, { window: { __ModuleLoader__: loader } })
   assert.equal(section.metadata.label, '技能管理')
   assert.equal(section.metadata.name, 'settings.section')
-  assert.equal(section.render().children[1].props.href, 'https://www.skills.sh/')
+  const link = section.render().children.find(element =>
+    element.tag === 'a' && element.children.includes('浏览 Skills.sh 技能目录'))
+  assert.ok(link, 'renders a link to the skill directory')
+  assert.equal(link.props.href, 'https://www.skills.sh/')
 })

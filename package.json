@@ -1,0 +1,19 @@
+{
+  "name": "dsh-skills-manager",
+  "version": "0.1.0",
+  "description": "Skills.sh skill management in DSH settings",
+  "type": "module",
+  "main": "index.js",
+  "exports": { ".": "./index.js", "./client": "./client.js" },
+  "files": ["index.js", "client.js", "cordis.patch.yml"],
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": { "platform": "web" }
+  },
+  "scripts": {
+    "build": "npm pack",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test"
+  },
+  "devDependencies": { "typescript": "5.9.3" }
+}

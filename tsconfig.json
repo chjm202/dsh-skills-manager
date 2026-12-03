@@ -1,0 +1,1 @@
+{"compilerOptions":{"allowJs":true,"checkJs":true,"strict":true,"noEmit":true},"include":["client.js","index.js","host.d.ts"]}

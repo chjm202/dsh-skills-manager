@@ -17,6 +17,9 @@ window.__ModuleLoader__.load({
         display: flex; align-items: center; gap: 10px;
       }
       .dsh-skill-search header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
+      .dsh-skill-search .local-actions, .dsh-skill-search .local-edit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+      .dsh-skill-search .local-actions button { height: 30px; padding-inline: 10px; }
+      .dsh-skill-search .confirm-remove { color: var(--dsw-alias-state-error-primary, #b42318); }
       .dsh-skill-search h2 { margin: 0; font-size: 18px; font-weight: 600; }
       .dsh-skill-search a { color: inherit; text-decoration: none; }
       .dsh-skill-search header a { font-size: 13px; color: var(--muted); }
@@ -165,14 +168,14 @@ window.__ModuleLoader__.load({
 
       return h('li', null, h('strong', null, item.name), h('p', null, 'DSH 调用名：' + item.invocation),
         h('small', null, item.source),
-        !mode && h('div', null, h(UpdateControl, { item, onUpdated: onChange }),
+        !mode && h('div', { className: 'local-actions' }, h(UpdateControl, { item, onUpdated: onChange }),
           h('button', { onClick: () => { setLabel(item.name); setNotice(''); setMode('rename') } }, '重命名'),
           h('button', { onClick: () => { setNotice(''); setMode('uninstall') } }, '卸载')),
-        mode && h('form', { onSubmit: event => { event.preventDefault(); if (!busy) void save() } },
+        mode && h('form', { className: 'local-edit', onSubmit: event => { event.preventDefault(); if (!busy) void save() } },
           mode === 'rename' ? h('label', null, '本地显示名 ', h('input', { value: label, maxLength: 100, autoFocus: true,
             onChange: event => setLabel(event.currentTarget.value) })) :
             h('p', null, '确认卸载「' + item.name + '」并删除该副本的所有本地文件？'),
-          h('button', { type: 'submit', disabled: busy || (mode === 'rename' && !label.trim()) }, mode === 'rename' ? '保存名称' : '确认卸载'),
+          h('button', { type: 'submit', className: mode === 'uninstall' ? 'confirm-remove' : undefined, disabled: busy || (mode === 'rename' && !label.trim()) }, mode === 'rename' ? '保存名称' : '确认卸载'),
           h('button', { type: 'button', disabled: busy, onClick: () => { setMode(''); setNotice('') } }, '取消')),
         notice && h('p', { role: 'status' }, notice))
     }

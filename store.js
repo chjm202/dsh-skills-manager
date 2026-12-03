@@ -1,3 +1,4 @@
+import { lock } from 'proper-lockfile'
 import { mkdir, mkdtemp, rename, lstat, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -22,10 +23,51 @@ async function directories(root) {
   } catch (e) { if (hasCode(e, 'ENOENT')) return []; throw e }
 }
 
+/** Restore a backup left between the two publication renames by an interrupted host.
+ * @param {string} root @param {import('node:fs').Dirent[]} dirs */
+async function recoverInterrupted(root, dirs) {
+  let restored = false
+  for (const dir of dirs) {
+    const match = /^\.dsh-update-(\d+)-[A-Za-z0-9]{6}$/.exec(dir.name)
+    if (!dir.isDirectory() || !match) continue
+    try { process.kill(Number(match[1]), 0); continue } catch (e) { if (!hasCode(e, 'ESRCH')) continue }
+    const previous = join(root, dir.name, 'previous')
+    try {
+      if (!(await lstat(previous)).isDirectory() || !(await lstat(join(previous, marker))).isFile()) continue
+      const data = JSON.parse(await readFile(join(previous, marker), 'utf8'))
+      if (data?.version !== 1 || typeof data.invocation !== 'string' || !validInvocation.test(data.invocation)) continue
+      const target = join(root, data.invocation)
+      try { await lstat(target); continue } catch (e) { if (!hasCode(e, 'ENOENT')) throw e }
+      await rename(previous, target)
+      restored = true
+    } catch (e) { if (!hasCode(e, 'ENOENT') && !(e instanceof SyntaxError)) throw e }
+  }
+  return restored
+}
+
+/** Serialize directory publication and crash recovery across hosts using this skill root.
+ * @template T @param {string} root @param {()=>Promise<T>} work */
+async function withStoreLock(root, work) {
+  await directories(root)
+  const release = await lock(root, {
+    lockfilePath: join(root, '.dsh-skills-manager.lock'), stale: 10000,
+    retries: { retries: 28, minTimeout: 100, maxTimeout: 500 },
+  })
+  try { return await work() } finally { await release() }
+}
+
 /** @param {string} root @returns {Promise<InstalledSkill[]>} */
 export async function listInstalled(root) {
+  if (!(await directories(root)).length) return []
+  return withStoreLock(root, () => listInsideLock(root))
+}
+
+/** @param {string} root @returns {Promise<InstalledSkill[]>} */
+async function listInsideLock(root) {
   const items = []
-  for (const dir of await directories(root)) {
+  let dirs = await directories(root)
+  if (await recoverInterrupted(root, dirs)) dirs = await directories(root)
+  for (const dir of dirs) {
     if (!dir.isDirectory() || !validInvocation.test(dir.name)) continue
     const file = join(root, dir.name, marker)
     try {
@@ -121,14 +163,19 @@ async function writeBundle(prepared, content, entry) {
 
 /** @param {string} root @param {string} source @param {SkillBundle} bundle @param {string} alias */
 export async function install(root, source, bundle, alias) {
+  await mkdir(root, { recursive: true })
+  return withStoreLock(root, () => installInsideLock(root, source, bundle, alias))
+}
+
+/** @param {string} root @param {string} source @param {SkillBundle} bundle @param {string} alias */
+async function installInsideLock(root, source, bundle, alias) {
   const content = inspectBundle(bundle)
   const { base } = content
   const name = alias || base
   if (!safePart(name) || name.length > 100) throw new RangeError('请使用有效的本地名称')
   const id = invocation(name, base)
-  const dirs = await directories(root)
-  const occupied = await occupiedNames(root, dirs)
-  const installed = await listInstalled(root)
+  const installed = await listInsideLock(root)
+  const occupied = await occupiedNames(root, await directories(root))
   const existing = installed.find(item => item.source === source)
   if (occupied.has(id) || (!alias && existing)) return conflict(base, occupied, existing)
 
@@ -160,13 +207,18 @@ export async function install(root, source, bundle, alias) {
 /** Replace one confirmed revision, retaining the previous directory until publication succeeds.
  * @param {string} root @param {InstalledSkill} expected @param {SkillBundle} bundle */
 export async function update(root, expected, bundle) {
+  return withStoreLock(root, () => updateInsideLock(root, expected, bundle))
+}
+
+/** @param {string} root @param {InstalledSkill} expected @param {SkillBundle} bundle */
+async function updateInsideLock(root, expected, bundle) {
   const content = inspectBundle(bundle)
-  const current = (await listInstalled(root)).find(item => item.invocation === expected.invocation)
+  const current = (await listInsideLock(root)).find(item => item.invocation === expected.invocation)
   if (!current || current.source !== expected.source || current.hash !== expected.hash)
     throw new RangeError('本地版本已变化，请重新检查更新')
   if (current.hash === bundle.hash) return current
   const target = join(root, current.invocation)
-  const stage = await mkdtemp(join(root, '.dsh-update-'))
+  const stage = await mkdtemp(join(root, '.dsh-update-' + process.pid + '-'))
   const previous = join(stage, 'previous')
   const prepared = join(stage, 'bundle')
   const entry = { ...current, originalName: content.base, hash: bundle.hash }
@@ -191,6 +243,8 @@ export async function update(root, expected, bundle) {
     retainBackup = false
     return entry
   } finally {
-    if (!retainBackup) await rm(stage, { recursive: true, force: true })
+    if (!retainBackup) await rm(stage, { recursive: true, force: true }).catch(() => {
+      console.warn('DSH skills manager: temporary update files could not be removed:', stage)
+    })
   }
 }

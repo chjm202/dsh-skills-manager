@@ -28,3 +28,44 @@ test('update only the confirmed local copy; an invalid update leaves the old cop
   await assert.rejects(update(root, copy, snapshot('stale')))
   assert.equal((await listInstalled(root)).length, 2)
 })
+test('restore the old directory when publication fails after moving it aside', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-rollback-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const item = (await install(root, 'team/tools/report', snapshot('old'), '')).entry
+  const { default: fs } = await import('node:fs/promises')
+  const { syncBuiltinESMExports } = await import('node:module')
+  const rename = fs.rename
+  const stub = t.mock.method(fs, 'rename', async (from, to) => {
+    if (from.endsWith('bundle') && to === join(root, item.invocation)) throw new Error('test publish failure')
+    return rename(from, to)
+  })
+  syncBuiltinESMExports()
+  try {
+    await assert.rejects(update(root, item, snapshot('new')), /test publish failure/)
+  } finally { stub.mock.restore(); syncBuiltinESMExports() }
+  assert.deepEqual(await listInstalled(root), [item])
+  assert.equal(await readFile(join(root, item.invocation, 'old.txt'), 'utf8'), 'old')
+})
+test('a restarted host restores a copy interrupted between the two renames', async t => {
+  const { spawnSync } = await import('node:child_process')
+  const { mkdir, rename } = await import('node:fs/promises')
+  const root = await mkdtemp(join(tmpdir(), 'dsh-interrupted-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const item = (await install(root, 'team/tools/report', snapshot('old'), '')).entry
+  const ended = spawnSync(process.execPath, ['-e', ''], { windowsHide: true })
+  assert.equal(ended.status, 0)
+  const stage = join(root, '.dsh-update-' + ended.pid + '-abcdef')
+  await mkdir(stage)
+  await rename(join(root, item.invocation), join(stage, 'previous'))
+  assert.deepEqual(await listInstalled(root), [item])
+  assert.equal(await readFile(join(root, item.invocation, 'old.txt'), 'utf8'), 'old')
+})
+test('concurrent confirmations can only replace the expected local revision once', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-concurrent-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const item = (await install(root, 'team/tools/report', snapshot('old'), '')).entry
+  const results = await Promise.allSettled(['next', 'other'].map(hash => update(root, item, snapshot(hash))))
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1)
+  const [installed] = await listInstalled(root)
+  assert.equal(await readFile(join(root, item.invocation, installed.hash + '.txt'), 'utf8'), installed.hash)
+})

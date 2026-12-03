@@ -19,3 +19,5 @@ interface Window {
     }): void
   }
 }
+interface SkillBundle { hash: string; files: {path: string; contents: string}[] }
+interface InstalledSkill { originalName?: string; version: number; source: string; name: string; invocation: string; hash: string }

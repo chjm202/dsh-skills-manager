@@ -17,6 +17,9 @@ window.__ModuleLoader__.load({
         display: flex; align-items: center; gap: 10px;
       }
       .dsh-skill-search header { justify-content: space-between; flex-wrap: wrap; margin-bottom: 16px; }
+      .dsh-skill-search .local-actions, .dsh-skill-search .local-edit { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+      .dsh-skill-search .local-actions button { height: 30px; padding-inline: 10px; }
+      .dsh-skill-search .confirm-remove { color: var(--dsw-alias-state-error-primary, #b42318); }
       .dsh-skill-search h2 { margin: 0; font-size: 18px; font-weight: 600; }
       .dsh-skill-search a { color: inherit; text-decoration: none; }
       .dsh-skill-search header a { font-size: 13px; color: var(--muted); }
@@ -46,8 +49,8 @@ window.__ModuleLoader__.load({
       return response.json()
     }
 
-    /** @param {{item:InstalledSkill, onUpdated:(entry:InstalledSkill)=>void}} props */
-    function UpdateControl({ item, onUpdated }) {
+    /** @param {{item:InstalledSkill, onUpdated:(entry:InstalledSkill)=>void, onBusy?:(busy:boolean)=>void}} props */
+    function UpdateControl({ item, onUpdated, onBusy }) {
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState('')
       const [revision, setRevision] = useState(/** @type {{from:string,to:string}|null} */ (null))
@@ -55,6 +58,7 @@ window.__ModuleLoader__.load({
       async function run(confirm = false) {
         if (confirm && !revision) return
         setBusy(true)
+        onBusy?.(true)
         setNotice(confirm ? '正在更新…' : '正在检查…')
         const params = new URLSearchParams({ invocation: item.invocation })
         if (confirm && revision) {
@@ -77,7 +81,7 @@ window.__ModuleLoader__.load({
         } catch (error) {
           setRevision(null)
           setNotice(error instanceof Error ? error.message : '无法连接来源，请重试')
-        } finally { setBusy(false) }
+        } finally { setBusy(false); onBusy?.(false) }
       }
 
       return h('div', null,
@@ -141,6 +145,42 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', disabled: busy, onClick: () => { setRename(false); setNotice(''); setExisting(null) } }, '取消')))
     }
 
+    /** @param {{item:InstalledSkill, onChange:(entry:InstalledSkill)=>void, onRemove:(id:string,warning?:string)=>void}} props */
+    function LocalSkill({ item, onChange, onRemove }) {
+      const [mode, setMode] = useState('')
+      const [label, setLabel] = useState(item.name)
+      const [notice, setNotice] = useState('')
+      const [busy, setBusy] = useState(false)
+
+      async function save() {
+        const params = new URLSearchParams({ invocation: item.invocation, name: item.name,
+          source: item.source, hash: item.hash, instanceId: item.instanceId || '', label })
+        setBusy(true)
+        try {
+          const response = await fetch('/skills-manager/' + mode + '?' + params, { method: 'POST' })
+          const data = await response.json()
+          if (!response.ok) throw new Error(data.error || '操作失败')
+          if (mode === 'uninstall') onRemove(item.invocation, data.warning)
+          else { onChange(data.entry); setNotice('名称已保存') }
+          setMode('')
+        } catch (error) { setNotice(error instanceof Error ? error.message : '操作失败，请重试') }
+        finally { setBusy(false) }
+      }
+
+      return h('li', null, h('strong', null, item.name), h('p', null, 'DSH 调用名：' + item.invocation),
+        h('small', null, item.source),
+        !mode && h('div', { className: 'local-actions' }, h(UpdateControl, { item, onUpdated: onChange, onBusy: setBusy }),
+          h('button', { disabled: busy, onClick: () => { setLabel(item.name); setNotice(''); setMode('rename') } }, '重命名'),
+          h('button', { disabled: busy, onClick: () => { setNotice(''); setMode('uninstall') } }, '卸载')),
+        mode && h('form', { className: 'local-edit', onSubmit: event => { event.preventDefault(); if (!busy) void save() } },
+          mode === 'rename' ? h('label', null, '本地显示名 ', h('input', { value: label, maxLength: 100, autoFocus: true,
+            onChange: event => setLabel(event.currentTarget.value) })) :
+            h('p', null, '确认卸载「' + item.name + '」并删除该副本的所有本地文件？'),
+          h('button', { type: 'submit', className: mode === 'uninstall' ? 'confirm-remove' : undefined, disabled: busy }, mode === 'rename' ? '保存名称' : '确认卸载'),
+          h('button', { type: 'button', disabled: busy, onClick: () => { setMode(''); setNotice('') } }, '取消')),
+        notice && h('p', { role: 'status' }, notice))
+    }
+
     function SearchPanel() {
       const [searchOpen, setSearchOpen] = useState(false)
       const [query, setQuery] = useState('')
@@ -150,6 +190,7 @@ window.__ModuleLoader__.load({
       useEffect(() => () => current.current?.abort(), [])
 
       const [installed, setInstalled] = useState(/** @type {InstalledSkill[]} */ ([]))
+      const [listNotice, setListNotice] = useState('')
       const [listError, setListError] = useState(false)
       useEffect(() => {
         const controller = new AbortController()
@@ -188,9 +229,12 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', onClick: () => setSearchOpen(true) }, '搜索技能')),
         h('h3', null, '本机技能'),
         listError && h('p', null, '未能读取本机列表'),
-        installed.length ? h('ul', null, installed.map(item => h('li', { key: item.invocation },
-          h('strong', null, item.name), h('p', null, 'DSH 调用名：' + item.invocation),
-          h('small', null, item.source), h(UpdateControl, { item, onUpdated: record })))) : !listError && h('p', null, '尚未安装技能'))
+        listNotice && h('p', { role: 'status' }, listNotice),
+        installed.length ? h('ul', null, installed.map(item => h(LocalSkill, { key: item.invocation, item, onChange: record,
+          onRemove: (id, warning) => {
+            setInstalled(prev => prev.filter(entry => entry.invocation !== id))
+            setListNotice(warning || '已卸载「' + item.name + '」')
+          } }))) : !listError && h('p', null, '尚未安装技能'))
 
       return h('section', { 'aria-label': title, className: 'dsh-skill-search' },
         h('style', null, styles),

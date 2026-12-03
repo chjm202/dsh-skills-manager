@@ -32,7 +32,7 @@ test('search shows results, preserves rows when details fail, and retries a fail
     entry.factory(() => React).apply({ slots })
   } }
   const fetch = async path => {
-    if (path === '/skills-manager/installed') return { ok: true, json: async () => [] }
+    if (path === '/skills-manager/installed') return { ok: true, json: async () => [{ name: '本地示例', invocation: 'local', source: 'a/b/c', hash: 'one' }] }
     if (path.startsWith('/skills-manager/description?')) {
       if (path.endsWith('guide')) return { ok: true, json: async () => ({ description: 'Reference guide' }) }
       throw new Error('offline')
@@ -49,6 +49,10 @@ test('search shows results, preserves rows when details fail, and retries a fail
     await React.act(() => button.click())
   }
   assert.match(document.body.textContent, /本机技能/)
+  await navigate('卸载')
+  assert.match(document.body.textContent, /确认卸载「本地示例」/)
+  await navigate('取消')
+  assert.match(document.body.textContent, /DSH 调用名：local/)
   await navigate('搜索技能')
   const input = document.querySelector('input[type=search]')
   await React.act(() => {

@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { install, listInstalled, alreadyInstalled, update } from './store.js'
 import { parse } from 'node-html-parser'
 
+class SkillsConnectionError extends Error {}
+
 export const inject = ['webServer', 'connection']
 const maxResults = 8
 const origin = 'https://www.skills.sh'
@@ -30,14 +32,19 @@ async function readSkills(path, base = origin) {
   throw new Error('Skills.sh unavailable')
 }
 
-/** @param {URLSearchParams} params */
-async function searchDirectory(params) {
-  const path = '/api/search?' + params
+/** @param {string} path */
+async function readApi(path) {
   try {
     return await readSkills(path, 'https://skills.sh')
   } catch (error) {
     if (!(error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError'))) throw error
-    return readSkills(path, origin)
+    try {
+      return await readSkills(path, origin)
+    } catch (retryError) {
+      if (retryError instanceof TypeError || (retryError instanceof DOMException && retryError.name === 'TimeoutError'))
+        throw new SkillsConnectionError('无法连接 Skills.sh，请稍后重试')
+      throw retryError
+    }
   }
 }
 
@@ -57,7 +64,7 @@ export function apply(ctx) {
           res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(value))
         } catch (error) {
           res.writeHead(error instanceof RangeError ? 400 : 502, { 'content-type': 'application/json' })
-            .end(JSON.stringify({ error: error instanceof RangeError ? error.message : '来源暂时不可用或操作失败' }))
+            .end(JSON.stringify({ error: error instanceof RangeError || error instanceof SkillsConnectionError ? error.message : '来源暂时不可用或操作失败' }))
         }
       },
     }))
@@ -72,14 +79,14 @@ export function apply(ctx) {
       const duplicate = await alreadyInstalled(root, id)
       if (duplicate) return duplicate
     }
-    const bundle = await (await readSkills('/api/download/' + id)).json()
+    const bundle = await (await readApi('/api/download/' + id)).json()
     return install(root, id, bundle, name)
   }, 'POST')
   /** @param {URLSearchParams} params */
   async function getRevision(params) {
     const item = (await listInstalled(root)).find(entry => entry.invocation === params.get('invocation'))
     if (!item || !validId(item.source)) throw new RangeError('找不到已安装的技能')
-    const bundle = await (await readSkills('/api/download/' + item.source)).json()
+    const bundle = await (await readApi('/api/download/' + item.source)).json()
     if (typeof bundle.hash !== 'string' || !bundle.hash) throw new Error('Invalid snapshot')
     return { item, bundle }
   }
@@ -96,7 +103,7 @@ export function apply(ctx) {
   register('search', async params => {
     const q = params.get('q')?.trim()
     if (!q || q.length > 200) throw new RangeError()
-    const data = await (await searchDirectory(new URLSearchParams({ q, limit: String(maxResults) }))).json()
+    const data = await (await readApi('/api/search?' + new URLSearchParams({ q, limit: String(maxResults) }))).json()
     if (!Array.isArray(data.skills)) throw new Error('Invalid directory data')
     return data.skills.filter((/** @type {SkillResult} */ row) => row && validId(row.id) &&
       typeof row.name === 'string' && typeof row.source === 'string' && Number.isFinite(row.installs))

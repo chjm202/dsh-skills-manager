@@ -32,7 +32,10 @@ test('search shows results, preserves rows when details fail, and retries a fail
     entry.factory(() => React).apply({ slots })
   } }
   const fetch = async path => {
-    if (path.startsWith('/skills-manager/description?')) throw new Error('offline')
+    if (path.startsWith('/skills-manager/description?')) {
+      if (path.endsWith('guide')) return { ok: true, json: async () => ({ description: 'Reference guide' }) }
+      throw new Error('offline')
+    }
     assert.equal(path, '/skills-manager/search?q=react')
     return response
   }
@@ -46,14 +49,19 @@ test('search shows results, preserves rows when details fail, and retries a fail
   })
   const submit = () => React.act(() => document.querySelector('form').dispatchEvent(
     new dom.window.Event('submit', { bubbles: true, cancelable: true })))
-  response = { ok: false }
+  const pending = Promise.withResolvers()
+  response = pending.promise
   await submit()
+  assert.match(document.body.textContent, /正在搜索/)
+  await React.act(() => pending.resolve({ ok: false }))
   assert.match(document.body.textContent, /搜索失败/)
   response = { ok: true, json: async () => [] }
   await React.act(() => [...document.querySelectorAll('button')].find(b => b.textContent === '重试').click())
   assert.match(document.body.textContent, /没有找到/)
-  response = { ok: true, json: async () => [{ id: 'team/tools/react', name: 'React Tools', source: 'team/tools', installs: 32 }] }
+  response = { ok: true, json: async () => [{ id: 'team/tools/react', name: 'React Tools', source: 'team/tools', installs: 32 },
+    { id: 'team/tools/guide', name: 'Guide', source: 'team/tools', installs: 12 }] }
   await submit()
+  assert.match(document.querySelectorAll('li')[1].textContent, /Reference guide/)
   assert.equal(document.querySelector('li a').href, 'https://www.skills.sh/team/tools/react')
   assert.match(document.querySelector('li').textContent, /React Tools.*简介暂时无法加载.*team\/tools.*32/)
 })

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { install, listInstalled, alreadyInstalled, update } from './store.js'
+import { install, listInstalled, alreadyInstalled, update, renameSkill, uninstall } from './store.js'
 import { parse } from 'node-html-parser'
 
 class SkillsConnectionError extends Error {}
@@ -100,6 +100,13 @@ export function apply(ctx) {
       throw new RangeError('版本已变化，请重新检查并确认')
     return { entry: await update(root, item, bundle) }
   }, 'POST')
+  /** @param {URLSearchParams} params */
+  function selection(params) {
+    return { version: 1, invocation: params.get('invocation') || '', source: params.get('source') || '',
+      name: params.get('name') || '', hash: params.get('hash') || '', instanceId: params.get('instanceId') || undefined }
+  }
+  register('rename', async params => ({ entry: await renameSkill(root, selection(params), params.get('label') || '') }), 'POST')
+  register('uninstall', params => uninstall(root, selection(params)), 'POST')
   register('search', async params => {
     const q = params.get('q')?.trim()
     if (!q || q.length > 200) throw new RangeError()

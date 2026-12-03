@@ -1,7 +1,7 @@
 import { lock } from 'proper-lockfile'
 import { mkdir, mkdtemp, rename, lstat, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { parseDocument } from 'yaml'
 
 const marker = '.dsh-skills-manager.json'
@@ -186,7 +186,7 @@ async function installInsideLock(root, source, bundle, alias) {
   const stage = await mkdtemp(join(root, '.dsh-install-'))
   const prepared = join(stage, 'bundle')
   try {
-    const entry = { version: 1, source, name, originalName: base, invocation: id, hash: bundle.hash }
+    const entry = { version: 1, instanceId: randomUUID(), source, name, originalName: base, invocation: id, hash: bundle.hash }
     await writeBundle(prepared, content, entry)
     try {
       await lstat(target)
@@ -247,4 +247,53 @@ async function updateInsideLock(root, expected, bundle) {
       console.warn('DSH skills manager: temporary update files could not be removed:', stage)
     })
   }
+}
+/** @param {InstalledSkill[]} installed @param {InstalledSkill} expected */
+function confirmedCopy(installed, expected) {
+  const item = installed.find(row => row.invocation === expected.invocation)
+  if (!item || item.source !== expected.source || item.name !== expected.name ||
+      item.hash !== expected.hash || item.instanceId !== expected.instanceId)
+    throw new RangeError('该副本已变化，请重新打开技能管理后再操作')
+  return item
+}
+
+/** @param {string} root @param {InstalledSkill} expected @param {string} label */
+export function renameSkill(root, expected, label) {
+  return withStoreLock(root, async () => {
+    const installed = await listInsideLock(root)
+    const item = confirmedCopy(installed, expected)
+    const name = label.trim()
+    if (!safePart(name) || name.length > 100) throw new RangeError('请输入有效名称（最多 100 个字符）')
+    if (installed.some(row => row !== item && row.name.toLowerCase() === name.toLowerCase()))
+      throw new RangeError('已有同名副本，请选择其他名称')
+    if (item.name === name) return item
+    const entry = { ...item, name }
+    const stage = await mkdtemp(join(root, '.dsh-rename-'))
+    try {
+      const next = join(stage, 'entry.json')
+      await writeFile(next, JSON.stringify(entry), { flag: 'wx' })
+      await rename(next, join(root, item.invocation, marker))
+    } finally { await rm(stage, {recursive:true, force:true}) }
+    return entry
+  })
+}
+
+/** @param {string} root @param {InstalledSkill} expected */
+export function uninstall(root, expected) {
+  return withStoreLock(root, async () => {
+    const item = confirmedCopy(await listInsideLock(root), expected)
+    const stage = await mkdtemp(join(root, '.dsh-uninstall-'))
+    try {
+      await rename(join(root, item.invocation), join(stage, 'removed'))
+    } catch (error) {
+      await rm(stage, { recursive: true, force: true })
+      throw error
+    }
+    try {
+      await rm(stage, { recursive: true, force: true, maxRetries: 3 })
+      return { removed: true }
+    } catch {
+      return { removed: true, warning: '副本已卸载，部分暂存文件仍待清理' }
+    }
+  })
 }

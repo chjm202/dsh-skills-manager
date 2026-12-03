@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
       .dsh-skill-search input { min-width: 0; flex: 1; padding: 0 12px; background: transparent; }
       .dsh-skill-search button { padding: 0 16px; background: var(--dsw-alias-bg-layer-2, transparent); cursor: pointer; }
       .dsh-skill-search button:hover:enabled { background: var(--dsw-alias-interactive-bg-hover, #eee); }
+      .dsh-skill-search .dsh-skill-back { margin-bottom: 12px; padding: 0 6px; height: 28px; background: transparent; border-color: transparent; color: var(--muted); }
       .dsh-skill-search button:disabled { opacity: .5; cursor: default; }
       .dsh-skill-search [role=status]:not(:empty) { margin: 14px 0 8px; color: var(--muted); }
       .dsh-skill-search ul { list-style: none; padding: 0; margin: 16px 0 0; }
@@ -109,6 +110,7 @@ window.__ModuleLoader__.load({
     }
 
     function SearchPanel() {
+      const [searchOpen, setSearchOpen] = useState(false)
       const [query, setQuery] = useState('')
       const [status, setStatus] = useState('idle')
       const [results, setResults] = useState(/** @type {SkillResult[]} */ ([]))
@@ -143,9 +145,20 @@ window.__ModuleLoader__.load({
         }
       }
 
-      return h('section', { 'aria-label': title, className: 'dsh-skill-search' },
+      if (!searchOpen) return h('section', { 'aria-label': title, className: 'dsh-skill-search' },
         h('style', null, styles),
         h('header', null, h('h2', null, title),
+          h('button', { type: 'button', onClick: () => setSearchOpen(true) }, '搜索技能')),
+        h('h3', null, '本机技能'),
+        listError && h('p', null, '未能读取本机列表'),
+        installed.length ? h('ul', null, installed.map(item => h('li', { key: item.invocation },
+          h('strong', null, item.name), h('p', null, 'DSH 调用名：' + item.invocation),
+          h('small', null, item.source)))) : !listError && h('p', null, '尚未安装技能'))
+
+      return h('section', { 'aria-label': title, className: 'dsh-skill-search' },
+        h('style', null, styles),
+        h('button', { type: 'button', className: 'dsh-skill-back', onClick: () => setSearchOpen(false) }, '← 返回技能管理'),
+        h('header', null, h('h2', null, '搜索技能'),
           h('a', { href: 'https://www.skills.sh/', target: '_blank', rel: 'noreferrer' }, 'Skills.sh 目录 ↗')),
         h('form', { onSubmit: event => { event.preventDefault(); void search() } },
           h('input', { type: 'search', 'aria-label': '搜索技能', placeholder: '按关键词搜索技能', value: query, maxLength: 200,
@@ -155,12 +168,7 @@ window.__ModuleLoader__.load({
           status === 'empty' ? '没有找到匹配的技能' : status === 'error' ? '搜索失败，请检查网络后重试。' : ''),
         status === 'error' && h('button', { onClick: search }, '重试'),
         results.length > 0 && h('ul', null, results.map(skill => h(Result, { key: skill.id, skill,
-          onInstalled: entry => setInstalled(prev => [...prev.filter(item => item.invocation !== entry.invocation), entry]) }))),
-        h('h3', null, '本机技能'),
-        listError && h('p', null, '未能读取本机列表'),
-        installed.length ? h('ul', null, installed.map(item => h('li', { key: item.invocation },
-          h('strong', null, item.name), h('p', null, 'DSH 调用名：' + item.invocation),
-          h('small', null, item.source)))) : !listError && h('p', null, '尚未安装技能'))
+          onInstalled: entry => setInstalled(prev => [...prev.filter(item => item.invocation !== entry.invocation), entry]) }))))
     }
 
     return {

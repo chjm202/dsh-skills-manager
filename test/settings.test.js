@@ -43,6 +43,13 @@ test('search shows results, preserves rows when details fail, and retries a fail
   runInNewContext(source, { window: { __ModuleLoader__: loader }, fetch, AbortController })
   assert.equal(section.metadata.label, '技能管理')
   await React.act(() => root.render(section.render()))
+  const navigate = async label => {
+    const button = [...document.querySelectorAll('button')].find(item => item.textContent === label)
+    assert.ok(button, label)
+    await React.act(() => button.click())
+  }
+  assert.match(document.body.textContent, /本机技能/)
+  await navigate('搜索技能')
   const input = document.querySelector('input[type=search]')
   await React.act(() => {
     Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(input, 'react')
@@ -65,4 +72,10 @@ test('search shows results, preserves rows when details fail, and retries a fail
   assert.match(document.querySelectorAll('li')[1].textContent, /Reference guide/)
   assert.equal(document.querySelector('li a').href, 'https://www.skills.sh/team/tools/react')
   assert.match(document.querySelector('li').textContent, /React Tools.*简介暂时无法加载.*team\/tools.*32/)
+  await navigate('← 返回技能管理')
+  assert.match(document.body.textContent, /本机技能/)
+  assert.equal(document.querySelector('input[type=search]'), null)
+  await navigate('搜索技能')
+  assert.equal(document.querySelector('input[type=search]').value, 'react')
+  assert.match(document.querySelector('li').textContent, /React Tools/)
 })

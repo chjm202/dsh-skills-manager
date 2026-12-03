@@ -11,8 +11,8 @@ function validId(id) {
 }
 
 /** @param {string} path */
-async function readSkills(path) {
-  let url = new URL(path, origin)
+async function readSkills(path, base = origin) {
+  let url = new URL(path, base)
   const signal = AbortSignal.timeout(12000)
   for (let hop = 0; hop < 4; hop++) {
     const response = await fetch(url, { redirect: 'manual', signal })
@@ -24,6 +24,17 @@ async function readSkills(path) {
     if (!['https://skills.sh', origin].includes(url.origin)) break
   }
   throw new Error('Skills.sh unavailable')
+}
+
+/** @param {URLSearchParams} params */
+async function searchDirectory(params) {
+  const path = '/api/search?' + params
+  try {
+    return await readSkills(path, 'https://skills.sh')
+  } catch (error) {
+    if (!(error instanceof TypeError || (error instanceof DOMException && error.name === 'TimeoutError'))) throw error
+    return readSkills(path, origin)
+  }
 }
 
 /** @param {SearchHost} ctx */
@@ -49,7 +60,7 @@ export function apply(ctx) {
   register('search', async params => {
     const q = params.get('q')?.trim()
     if (!q || q.length > 200) throw new RangeError()
-    const data = await (await readSkills('/api/search?' + new URLSearchParams({ q, limit: String(maxResults) }))).json()
+    const data = await (await searchDirectory(new URLSearchParams({ q, limit: String(maxResults) }))).json()
     if (!Array.isArray(data.skills)) throw new Error('Invalid directory data')
     return data.skills.filter((/** @type {SkillResult} */ row) => row && validId(row.id) &&
       typeof row.name === 'string' && typeof row.source === 'string' && Number.isFinite(row.installs))

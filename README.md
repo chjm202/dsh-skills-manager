@@ -2,6 +2,8 @@
 
 在 DSH WebUI 的设置中打开「技能管理」，按关键词搜索 Skills.sh 技能。
 
+[开发总览](https://github.com/chjm202/dsh-skills-manager/issues/6) 记录了各阶段的开发进度、关键技术决定和验收结果。
+
 ## 安装
 
 本插件已在 Node.js 24.12、DSH 0.2.2-rc.5 和 pnpm 11.25 上验证。请在运行插件安装命令的同一终端检查 `dsh --version` 和 `pnpm --version`。如果缺少命令，先安装 Node.js，再运行 `npm install -g @deepseek-ai/dsh@0.2.2-rc.5 pnpm@11.25.0`，并确保 npm 的全局命令目录在 PATH 中。

@@ -49,8 +49,8 @@ window.__ModuleLoader__.load({
       return response.json()
     }
 
-    /** @param {{item:InstalledSkill, onUpdated:(entry:InstalledSkill)=>void}} props */
-    function UpdateControl({ item, onUpdated }) {
+    /** @param {{item:InstalledSkill, onUpdated:(entry:InstalledSkill)=>void, onBusy?:(busy:boolean)=>void}} props */
+    function UpdateControl({ item, onUpdated, onBusy }) {
       const [busy, setBusy] = useState(false)
       const [notice, setNotice] = useState('')
       const [revision, setRevision] = useState(/** @type {{from:string,to:string}|null} */ (null))
@@ -58,6 +58,7 @@ window.__ModuleLoader__.load({
       async function run(confirm = false) {
         if (confirm && !revision) return
         setBusy(true)
+        onBusy?.(true)
         setNotice(confirm ? '正在更新…' : '正在检查…')
         const params = new URLSearchParams({ invocation: item.invocation })
         if (confirm && revision) {
@@ -80,7 +81,7 @@ window.__ModuleLoader__.load({
         } catch (error) {
           setRevision(null)
           setNotice(error instanceof Error ? error.message : '无法连接来源，请重试')
-        } finally { setBusy(false) }
+        } finally { setBusy(false); onBusy?.(false) }
       }
 
       return h('div', null,
@@ -168,9 +169,9 @@ window.__ModuleLoader__.load({
 
       return h('li', null, h('strong', null, item.name), h('p', null, 'DSH 调用名：' + item.invocation),
         h('small', null, item.source),
-        !mode && h('div', { className: 'local-actions' }, h(UpdateControl, { item, onUpdated: onChange }),
-          h('button', { onClick: () => { setLabel(item.name); setNotice(''); setMode('rename') } }, '重命名'),
-          h('button', { onClick: () => { setNotice(''); setMode('uninstall') } }, '卸载')),
+        !mode && h('div', { className: 'local-actions' }, h(UpdateControl, { item, onUpdated: onChange, onBusy: setBusy }),
+          h('button', { disabled: busy, onClick: () => { setLabel(item.name); setNotice(''); setMode('rename') } }, '重命名'),
+          h('button', { disabled: busy, onClick: () => { setNotice(''); setMode('uninstall') } }, '卸载')),
         mode && h('form', { className: 'local-edit', onSubmit: event => { event.preventDefault(); if (!busy) void save() } },
           mode === 'rename' ? h('label', null, '本地显示名 ', h('input', { value: label, maxLength: 100, autoFocus: true,
             onChange: event => setLabel(event.currentTarget.value) })) :

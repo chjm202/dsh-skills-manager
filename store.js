@@ -176,6 +176,7 @@ async function installInsideLock(root, source, bundle, alias) {
   const id = invocation(name, base)
   const installed = await listInsideLock(root)
   const occupied = await occupiedNames(root, await directories(root))
+  for (const entry of installed) occupied.add(invocation(entry.name, base))
   const existing = installed.find(item => item.source === source)
   if (occupied.has(id) || (!alias && existing)) return conflict(base, occupied, existing)
 

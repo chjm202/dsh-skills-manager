@@ -1,6 +1,7 @@
 import { parse } from 'node-html-parser'
 
 export const inject = ['webServer', 'connection']
+const maxResults = 8
 const origin = 'https://www.skills.sh'
 const slug = /^[a-zA-Z0-9_][a-zA-Z0-9._-]*$/
 
@@ -48,11 +49,11 @@ export function apply(ctx) {
   register('search', async params => {
     const q = params.get('q')?.trim()
     if (!q || q.length > 200) throw new RangeError()
-    const data = await (await readSkills('/api/search?' + new URLSearchParams({ q, limit: '8' }))).json()
+    const data = await (await readSkills('/api/search?' + new URLSearchParams({ q, limit: String(maxResults) }))).json()
     if (!Array.isArray(data.skills)) throw new Error('Invalid directory data')
     return data.skills.filter((/** @type {SkillResult} */ row) => row && validId(row.id) &&
       typeof row.name === 'string' && typeof row.source === 'string' && Number.isFinite(row.installs))
-      .slice(0, 8).map((/** @type {SkillResult} */ { id, name, source, installs }) => ({ id, name, source, installs }))
+      .slice(0, maxResults).map((/** @type {SkillResult} */ { id, name, source, installs }) => ({ id, name, source, installs }))
   })
   register('description', async params => {
     const id = params.get('id')

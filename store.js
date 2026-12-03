@@ -12,6 +12,10 @@ function safePart(s) {
   return !!s && s !== '.' && s !== '..' && !/[<>:"/\\|?*\x00-\x1f]/.test(s) &&
     !/[ .]$/.test(s) && !reserved.test(s) && s.length <= 180
 }
+/** @param {string} name */
+function validateName(name) {
+  if (!safePart(name) || name.length > 100) throw new RangeError('请输入有效名称（最多 100 个字符）')
+}
 /** @param {unknown} error @param {string} code */
 function hasCode(error, code) { return error instanceof Error && 'code' in error && error.code === code }
 
@@ -172,7 +176,7 @@ async function installInsideLock(root, source, bundle, alias) {
   const content = inspectBundle(bundle)
   const { base } = content
   const name = alias || base
-  if (!safePart(name) || name.length > 100) throw new RangeError('请使用有效的本地名称')
+  validateName(name)
   const id = invocation(name, base)
   const installed = await listInsideLock(root)
   const occupied = await occupiedNames(root, await directories(root))
@@ -264,7 +268,7 @@ export function renameSkill(root, expected, label) {
     const installed = await listInsideLock(root)
     const item = confirmedCopy(installed, expected)
     const name = label.trim()
-    if (!safePart(name) || name.length > 100) throw new RangeError('请输入有效名称（最多 100 个字符）')
+    validateName(name)
     if (installed.some(row => row !== item && row.name.toLowerCase() === name.toLowerCase()))
       throw new RangeError('已有同名副本，请选择其他名称')
     if (item.name === name) return item

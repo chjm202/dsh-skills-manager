@@ -176,7 +176,7 @@ window.__ModuleLoader__.load({
           mode === 'rename' ? h('label', null, '本地显示名 ', h('input', { value: label, maxLength: 100, autoFocus: true,
             onChange: event => setLabel(event.currentTarget.value) })) :
             h('p', null, '确认卸载「' + item.name + '」并删除该副本的所有本地文件？'),
-          h('button', { type: 'submit', className: mode === 'uninstall' ? 'confirm-remove' : undefined, disabled: busy || (mode === 'rename' && !label.trim()) }, mode === 'rename' ? '保存名称' : '确认卸载'),
+          h('button', { type: 'submit', className: mode === 'uninstall' ? 'confirm-remove' : undefined, disabled: busy }, mode === 'rename' ? '保存名称' : '确认卸载'),
           h('button', { type: 'button', disabled: busy, onClick: () => { setMode(''); setNotice('') } }, '取消')),
         notice && h('p', { role: 'status' }, notice))
     }

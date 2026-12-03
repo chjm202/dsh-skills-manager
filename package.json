@@ -11,7 +11,8 @@
   "files": [
     "index.js",
     "client.js",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "store.js"
   ],
   "dsh": {
     "bundle": {
@@ -35,6 +36,7 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "node-html-parser": "^9.0.10"
+    "node-html-parser": "^9.0.10",
+    "yaml": "^2.9.1"
   }
 }

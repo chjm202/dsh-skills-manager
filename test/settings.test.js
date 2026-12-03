@@ -32,6 +32,7 @@ test('search shows results, preserves rows when details fail, and retries a fail
     entry.factory(() => React).apply({ slots })
   } }
   const fetch = async path => {
+    if (path === '/skills-manager/installed') return { ok: true, json: async () => [] }
     if (path.startsWith('/skills-manager/description?')) {
       if (path.endsWith('guide')) return { ok: true, json: async () => ({ description: 'Reference guide' }) }
       throw new Error('offline')

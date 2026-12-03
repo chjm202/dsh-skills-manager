@@ -12,6 +12,10 @@ dsh plugin --profile web add github:chjm202/dsh-skills-manager
 
 安装后运行 `dsh web`，首次启动可能需要等待；终端显示本地网址后，在浏览器打开账号菜单 → 设置，选择「技能管理」。点击「搜索技能」，输入关键词后点击「搜索」。搜索页左上角的「返回技能管理」可回到本机列表。结果展示技能名称、来源、安装量和详情链接，简介随后加载。搜索失败时可点击「重试」。
 
+## 功能演示
+
+[观看或下载 3 分 55 秒的中文无声字幕演示](https://github.com/chjm202/dsh-skills-manager/releases/tag/exam-demo-v1) · [逐项验收记录](docs/acceptance.md)
+
 ## 本地验证
 
 ```sh

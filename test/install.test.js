@@ -32,3 +32,12 @@ test('reject unsafe bundle paths and preserve a pre-existing directory', async t
   }
   assert.deepEqual(await listInstalled(root), [])
 })
+test('honours a manual skill declaration even if its folder has a different name', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-manual-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const { writeFile } = await import('node:fs/promises')
+  await mkdir(join(root, 'custom-folder'))
+  await writeFile(join(root, 'custom-folder/SKILL.md'), snapshot.files[0].contents)
+  assert.equal((await install(root, source, snapshot, '')).suggestion, 'report (1)')
+  assert.deepEqual(await listInstalled(root), [])
+})

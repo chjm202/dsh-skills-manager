@@ -1,1 +1,64 @@
-export function apply() {}
+import { parse } from 'node-html-parser'
+
+export const inject = ['webServer', 'connection']
+const origin = 'https://www.skills.sh'
+const slug = /^[a-zA-Z0-9_][a-zA-Z0-9._-]*$/
+
+/** @param {unknown} id */
+function validId(id) {
+  return typeof id === 'string' && id.split('/').length === 3 && id.split('/').every(part => slug.test(part))
+}
+
+/** @param {string} path */
+async function readSkills(path) {
+  let url = new URL(path, origin)
+  const signal = AbortSignal.timeout(12000)
+  for (let hop = 0; hop < 4; hop++) {
+    const response = await fetch(url, { redirect: 'manual', signal })
+    if (response.ok) return response
+    const location = response.headers.get('location')
+    await response.body?.cancel()
+    if (!location || response.status < 300 || response.status >= 400) break
+    url = new URL(location, url)
+    if (!['https://skills.sh', origin].includes(url.origin)) break
+  }
+  throw new Error('Skills.sh unavailable')
+}
+
+/** @param {SearchHost} ctx */
+export function apply(ctx) {
+  /** @param {string} path @param {(params: URLSearchParams) => Promise<unknown>} read */
+  function register(path, read) {
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact', path: '/skills-manager/' + path,
+      async handler(req, res) {
+        const rejection = ctx.connection.requestRejection(req)
+        if (rejection !== undefined) { res.writeHead(rejection).end(); return }
+        if (req.method !== 'GET') { res.writeHead(405, { Allow: 'GET' }).end(); return }
+        const params = new URL(req.url || '/', 'http://localhost').searchParams
+        try {
+          const value = await read(params)
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(value))
+        } catch (error) {
+          res.writeHead(error instanceof RangeError ? 400 : 502).end()
+        }
+      },
+    }))
+  }
+  register('search', async params => {
+    const q = params.get('q')?.trim()
+    if (!q || q.length > 200) throw new RangeError()
+    const data = await (await readSkills('/api/search?' + new URLSearchParams({ q, limit: '8' }))).json()
+    if (!Array.isArray(data.skills)) throw new Error('Invalid directory data')
+    return data.skills.filter((/** @type {SkillResult} */ row) => row && validId(row.id) &&
+      typeof row.name === 'string' && typeof row.source === 'string' && Number.isFinite(row.installs))
+      .slice(0, 8).map((/** @type {SkillResult} */ { id, name, source, installs }) => ({ id, name, source, installs }))
+  })
+  register('description', async params => {
+    const id = params.get('id')
+    if (!validId(id)) throw new RangeError()
+    const html = await (await readSkills('/' + id)).text()
+    const meta = parse(html).querySelector('meta[name="description"]')
+    return { description: meta?.getAttribute('content')?.trim() || null }
+  })
+}
